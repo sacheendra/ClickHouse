@@ -7,7 +7,6 @@
 #include <Storages/StorageFactory.h>
 #include <Storages/StorageMergeTree.h>
 #include <Storages/StorageReplicatedMergeTree.h>
-#include <Storages/StorageTableProxy.h>
 #include <Storages/TableZnodeInfo.h>
 
 #include <Compression/CompressionFactory.h>
@@ -17,7 +16,6 @@
 #include <Common/Jemalloc.h>
 #include <Common/JemallocMergeTreeArena.h>
 #include <Common/Macros.h>
-#include <Common/MemoryTrackerUtils.h>
 #include <Common/OptimizedRegularExpression.h>
 #include <Common/ZooKeeper/ZooKeeperCommon.h>
 #include <Common/ZooKeeper/ZooKeeperRetries.h>
@@ -1450,29 +1448,6 @@ static StoragePtr create(const StorageFactory::Arguments & args)
             create_query_zk_retries_info);
     }
 
-    if (args.defer_data_load)
-    {
-        /// Keep the checked definition, including resolved settings, but not the attaching query context.
-        auto columns_for_proxy = metadata.getColumns();
-        auto get_nested = [table_id = args.table_id,
-                           data_path = args.relative_data_path,
-                           metadata = std::move(metadata),
-                           mode = args.mode,
-                           context,
-                           date_column_name,
-                           merging_params,
-                           settings = std::shared_ptr<const MergeTreeSettings>(std::move(storage_settings))]
-        {
-            ScopedJemallocThreadArena table_metadata_arena_scope(JemallocMergeTreeArena::getArenaIndex());
-            auto storage = std::make_shared<StorageMergeTree>(
-                table_id, data_path, metadata, mode, context, date_column_name, merging_params,
-                std::make_unique<MergeTreeSettings>(*settings));
-            setCurrentQueryMemoryDriftExpected();
-            return storage;
-        };
-        return std::make_shared<StorageTableProxy>(args.table_id, std::move(get_nested), std::move(columns_for_proxy));
-    }
-
     return std::make_shared<StorageMergeTree>(
         args.table_id,
         args.relative_data_path,
@@ -1481,7 +1456,8 @@ static StoragePtr create(const StorageFactory::Arguments & args)
         context,
         date_column_name,
         merging_params,
-        std::move(storage_settings));
+        std::move(storage_settings),
+        args.defer_data_load);
 }
 
 

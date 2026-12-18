@@ -17,9 +17,10 @@ namespace DB
 class StorageTableProxy final : public StorageProxy
 {
 public:
-    StorageTableProxy(const StorageID & table_id_, std::function<StoragePtr()> get_nested_, ColumnsDescription cached_columns)
+    StorageTableProxy(const StorageID & table_id_, std::function<StoragePtr()> get_nested_, ColumnsDescription cached_columns, Strings data_paths = {})
         : StorageProxy(table_id_)
         , get_nested(std::move(get_nested_))
+        , known_data_paths(std::move(data_paths))
         , log(getLogger("StorageTableProxy (" + table_id_.getFullTableName() + ")"))
     {
         StorageInMemoryMetadata cached_metadata;
@@ -80,8 +81,8 @@ public:
         LOG_TRACE(log, "Loading lazy table on first access");
 
         auto nested_storage = get_nested();
-        nested_storage->startup();
         nested_storage->renameInMemory(getStorageID());
+        nested_storage->startup();
         nested = nested_storage;
         get_nested = {};
         is_loaded.store(true, std::memory_order_release);
@@ -117,6 +118,8 @@ public:
     {
         if (auto loaded = getLoadedTable())
             return loaded->tryGetDataPaths();
+        if (!known_data_paths.empty())
+            return known_data_paths;
         return std::nullopt;
     }
 
@@ -285,6 +288,7 @@ private:
     mutable std::function<StoragePtr()> get_nested; /// Factory that creates the real storage. Cleared after first use.
     mutable StoragePtr nested; /// The materialized real storage, set on first access.
     mutable std::atomic<bool> is_loaded{false}; /// Set once `nested` has been assigned, see `getLoadedTable`.
+    const Strings known_data_paths;
     LoggerPtr log;
 };
 

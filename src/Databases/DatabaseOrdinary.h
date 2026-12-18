@@ -11,6 +11,8 @@
 namespace DB
 {
 
+class StorageMergeTree;
+
 /** Default engine of databases.
   * It stores tables list in filesystem using list of .sql files,
   *  that contain declaration of table represented by SQL ATTACH TABLE query.
@@ -37,7 +39,7 @@ public:
 
     bool supportsLoadingInTopologicalOrder() const override { return true; }
 
-    void loadTablesMetadata(ContextPtr context, ParsedTablesMetadata & metadata, bool is_startup) override;
+    void loadTablesMetadata(ContextPtr context, ParsedTablesMetadata & metadata, LoadingStrictnessLevel mode) override;
 
     void loadTableFromMetadata(
         ContextMutablePtr local_context,
@@ -126,6 +128,12 @@ public:
     static bool isTableReadonlyAsReplicated(const ASTCreateQuery & create_query, ContextPtr local_context);
 
     bool shouldLazyLoad(const ASTCreateQuery & query, const QualifiedTableName & name, LoadingStrictnessLevel mode) const;
+    StoragePtr createLazyTable(
+        ContextPtr local_context,
+        const QualifiedTableName & name,
+        const ASTPtr & ast,
+        LoadingStrictnessLevel mode,
+        std::shared_ptr<StorageMergeTree> prepared_storage = {}) const;
 
 protected:
     /// Erase pending async load/startup task references for a table. Must hold `mutex`.
@@ -171,14 +179,9 @@ protected:
 
 private:
     static std::optional<bool> getLazyLoadOverride(const ASTCreateQuery & query);
-    bool prefersLazyLoad(const ASTCreateQuery & query) const;
-    void loadTableLazy(
-        ContextMutablePtr local_context,
-        const QualifiedTableName & name,
-        const ASTPtr & ast,
-        LoadingStrictnessLevel mode);
 
-    void convertMergeTreeToReplicatedIfNeeded(ASTPtr ast, const QualifiedTableName & qualified_name, const String & file_name);
+    void convertMergeTreeToReplicatedIfNeeded(
+        ASTPtr ast, const QualifiedTableName & qualified_name, const String & file_name, LoadingStrictnessLevel mode);
     void restoreMetadataAfterConvertingToReplicated(StoragePtr table, const QualifiedTableName & name);
     /// The flag lives in the table's data directory. Take the create query for a table that is not
     /// attached yet: the data path then comes from the UUID in the query, whereas the name overload

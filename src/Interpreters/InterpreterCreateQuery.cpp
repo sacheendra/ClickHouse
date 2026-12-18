@@ -71,6 +71,7 @@
 #include <Storages/StreamingSQLSecurity.h>
 #include <Storages/checkAndGetLiteralArgument.h>
 #include <Storages/SubcolumnCodecs.h>
+#include <Storages/StorageMergeTree.h>
 #include <Storages/StorageProxy.h>
 #include <Storages/StorageInMemoryMetadata.h>
 #include <Storages/StorageReplicatedMergeTree.h>
@@ -3643,15 +3644,16 @@ bool InterpreterCreateQuery::doCreateTable(ASTCreateQuery & create,
 
     bool only_replicated_engine_allowed = isOnlyReplicatedEngineAllowed(mode, database, getContext());
 
-    bool defer_data_load = false;
+    const DatabaseOrdinary * lazy_database = nullptr;
     if (mode == LoadingStrictnessLevel::ATTACH_FULL_DEFINITION && !from_path && !create.select && !getContext()->getParentTable()
         && create.storage && create.storage->engine)
     {
         const auto * on_disk = dynamic_cast<const DatabaseOrdinary *>(database.get());
         const auto database_engine = database->getEngineName();
-        defer_data_load = on_disk && (database_engine == "Atomic" || database_engine == "Ordinary")
+        if (on_disk && (database_engine == "Atomic" || database_engine == "Ordinary")
             && on_disk->shouldLazyLoad(create, {create.getDatabase(), create.getTable()}, mode)
-            && StorageFactory::instance().getStorageFeatures(create.storage->engine->name).supports_lazy_attach;
+            && StorageFactory::instance().getStorageFeatures(create.storage->engine->name).supports_lazy_attach)
+            lazy_database = on_disk;
     }
 
     StoragePtr res;
@@ -3730,7 +3732,7 @@ bool InterpreterCreateQuery::doCreateTable(ASTCreateQuery & create,
                 properties.constraints,
                 mode,
                 is_restore_from_backup,
-                defer_data_load);
+                /*defer_data_load=*/lazy_database != nullptr);
 
             /// If schema was inferred while storage creation, add columns description to create query.
             auto & create_query = query_ptr->as<ASTCreateQuery &>();
@@ -3741,9 +3743,7 @@ bool InterpreterCreateQuery::doCreateTable(ASTCreateQuery & create,
         }
     }
 
-    /// The `MergeTree` factory has already checked the columns and virtuals for a lazy attach.
-    if (!defer_data_load)
-        validateStorage(*res, create, mode, getContext(), create.isTemporary());
+    validateStorage(*res, create, mode, getContext(), create.isTemporary());
     if (auto parent_table = getContext()->getParentTable())
         res->parent_table_uuid = *parent_table;
 
@@ -3782,6 +3782,15 @@ bool InterpreterCreateQuery::doCreateTable(ASTCreateQuery & create,
     /// so the caches keyed by them must not serve the dropped table's data.
     if (has_explicit_uuid && !create.attach_short_syntax && !internal && !getContext()->isDDLOrOnClusterInternal())
         getContext()->clearCaches();
+
+    if (lazy_database)
+    {
+        auto prepared_storage = castStorage<StorageMergeTree>(res, DeferredTable::Skip);
+        chassert(prepared_storage);
+        res = lazy_database->createLazyTable(
+            getContext(), {create.getDatabase(), create.getTable()}, query_ptr,
+            LoadingStrictnessLevel::FORCE_ATTACH, std::move(prepared_storage));
+    }
 
     database->createTable(getContext(), create.getTable(), res, query_ptr);
 

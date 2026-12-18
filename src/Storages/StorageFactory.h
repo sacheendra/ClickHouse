@@ -121,7 +121,7 @@ public:
         /// Whether a column may have the `Quantized` codec. Checked before construction, so a table function and
         /// `Alias` (which has no columns of its own) are answered after it by IStorage::supportsQuantizedCodec().
         bool supports_quantized_codec = false;
-        /// Can return a lazy stand-in for a full-definition `ATTACH TABLE`.
+        /// Can validate a full-definition `ATTACH TABLE` without opening the table's data.
         bool supports_lazy_attach = false;
     };
 

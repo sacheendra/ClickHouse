@@ -254,19 +254,37 @@ def test_materialized_view_over_rotated_system_log():
 
 def test_lazy_load_system_table_after_restart():
     table = "lazy_load_archive"
-    engine = (
-        "SELECT engine FROM system.tables "
-        f"WHERE database = 'system' AND name = '{table}'"
-    )
+    renamed = f"{table}_renamed"
+    link = f"/var/lib/clickhouse/data/system/{table}"
+    renamed_link = f"/var/lib/clickhouse/data/system/{renamed}"
+    flag = "/var/lib/clickhouse/flags/force_restore_data"
+
+    def engine(name):
+        return node.query(
+            "SELECT engine FROM system.tables "
+            f"WHERE database = 'system' AND name = '{name}'"
+        )
+
     try:
         node.query(f"CREATE TABLE system.{table} (n UInt64) ENGINE = MergeTree ORDER BY n")
         node.query(f"INSERT INTO system.{table} VALUES (42)")
         node.query(f"ALTER TABLE system.{table} MODIFY SETTING lazy_load = 1")
-        assert node.query(engine) == "MergeTree\n"
+        assert engine(table) == "MergeTree\n"
+        target = node.exec_in_container(["readlink", link])
 
         node.restart_clickhouse()
-        assert node.query(engine) == "TableProxy\n"
-        assert node.query(f"SELECT n FROM system.{table}") == "42\n"
-        assert node.query(engine) == "MergeTree\n"
+        assert engine(table) == "TableProxy\n"
+        assert node.exec_in_container(["readlink", link]) == target
+        node.query(f"RENAME TABLE system.{table} TO system.{renamed}")
+        assert engine(renamed) == "TableProxy\n"
+        assert node.exec_in_container(["readlink", renamed_link]) == target
+        assert node.query(f"SELECT n FROM system.{renamed}") == "42\n"
+
+        node.exec_in_container(["touch", flag], privileged=True)
+        node.restart_clickhouse()
+        assert engine(renamed) == "MergeTree\n"
+        assert node.exec_in_container(["readlink", renamed_link]) == target
     finally:
+        node.exec_in_container(["rm", "-f", flag], privileged=True)
         node.query(f"DROP TABLE IF EXISTS system.{table} SYNC")
+        node.query(f"DROP TABLE IF EXISTS system.{renamed} SYNC")

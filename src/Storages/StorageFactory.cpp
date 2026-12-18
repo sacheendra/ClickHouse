@@ -424,9 +424,8 @@ StoragePtr StorageFactory::get(
     if (storages.at(name).features.parses_background_data_as_definer)
         StreamingSQLSecurity::initialize(*res, query.sql_security);
 
-    /// The only engine that defers construction is `MergeTree`, which supports subcolumn codecs.
     /// A replayed definition was checked when the table was created.
-    if (!defer_data_load && !isReplayedTableDefinition(mode, query, local_context))
+    if (!isReplayedTableDefinition(mode, query, local_context))
         for (const auto & column : columns)
             if (!column.subcolumn_codecs.empty() && !res->supportsSubcolumnCodecs())
                 throw Exception(ErrorCodes::NOT_IMPLEMENTED, "Engine {} doesn't support codecs for subcolumns", res->getName());
