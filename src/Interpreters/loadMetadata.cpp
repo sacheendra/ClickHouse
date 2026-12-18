@@ -630,7 +630,8 @@ LoadTaskPtrs loadMetadataSystem(ContextMutablePtr context, bool async_load_syste
         {DatabaseCatalog::INFORMATION_SCHEMA, DatabaseCatalog::instance().getDatabase(DatabaseCatalog::INFORMATION_SCHEMA)},
         {DatabaseCatalog::INFORMATION_SCHEMA_UPPERCASE, DatabaseCatalog::instance().getDatabase(DatabaseCatalog::INFORMATION_SCHEMA_UPPERCASE)},
     };
-    TablesLoader loader{context, databases, LoadingStrictnessLevel::FORCE_RESTORE};
+    const bool force_restore = fs::exists(pathFromString(context->getFlagsPath()) / "force_restore_data");
+    TablesLoader loader{context, databases, force_restore ? LoadingStrictnessLevel::FORCE_RESTORE : LoadingStrictnessLevel::FORCE_RESTORE_SYSTEM};
 
     auto load_tasks = loader.loadTablesAsync();
     auto startup_tasks = loader.startupTablesAsync();

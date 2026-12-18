@@ -3643,6 +3643,17 @@ bool InterpreterCreateQuery::doCreateTable(ASTCreateQuery & create,
 
     bool only_replicated_engine_allowed = isOnlyReplicatedEngineAllowed(mode, database, getContext());
 
+    bool defer_data_load = false;
+    if (mode == LoadingStrictnessLevel::ATTACH_FULL_DEFINITION && !from_path && !create.select && !getContext()->getParentTable()
+        && create.storage && create.storage->engine)
+    {
+        const auto * on_disk = dynamic_cast<const DatabaseOrdinary *>(database.get());
+        const auto database_engine = database->getEngineName();
+        defer_data_load = on_disk && (database_engine == "Atomic" || database_engine == "Ordinary")
+            && on_disk->shouldLazyLoad(create, {create.getDatabase(), create.getTable()}, mode)
+            && StorageFactory::instance().getStorageFeatures(create.storage->engine->name).supports_lazy_attach;
+    }
+
     StoragePtr res;
     /// NOTE: CREATE query may be rewritten by Storage creator or table function
     if (create.as_table_function)
@@ -3718,7 +3729,8 @@ bool InterpreterCreateQuery::doCreateTable(ASTCreateQuery & create,
                 properties.columns,
                 properties.constraints,
                 mode,
-                is_restore_from_backup);
+                is_restore_from_backup,
+                defer_data_load);
 
             /// If schema was inferred while storage creation, add columns description to create query.
             auto & create_query = query_ptr->as<ASTCreateQuery &>();
@@ -3729,7 +3741,9 @@ bool InterpreterCreateQuery::doCreateTable(ASTCreateQuery & create,
         }
     }
 
-    validateStorage(*res, create, mode, getContext(), create.isTemporary());
+    /// The `MergeTree` factory has already checked the columns and virtuals for a lazy attach.
+    if (!defer_data_load)
+        validateStorage(*res, create, mode, getContext(), create.isTemporary());
     if (auto parent_table = getContext()->getParentTable())
         res->parent_table_uuid = *parent_table;
 

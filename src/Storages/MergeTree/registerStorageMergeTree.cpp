@@ -7,6 +7,7 @@
 #include <Storages/StorageFactory.h>
 #include <Storages/StorageMergeTree.h>
 #include <Storages/StorageReplicatedMergeTree.h>
+#include <Storages/StorageTableProxy.h>
 #include <Storages/TableZnodeInfo.h>
 
 #include <Compression/CompressionFactory.h>
@@ -16,6 +17,7 @@
 #include <Common/Jemalloc.h>
 #include <Common/JemallocMergeTreeArena.h>
 #include <Common/Macros.h>
+#include <Common/MemoryTrackerUtils.h>
 #include <Common/OptimizedRegularExpression.h>
 #include <Common/ZooKeeper/ZooKeeperCommon.h>
 #include <Common/ZooKeeper/ZooKeeperRetries.h>
@@ -1132,7 +1134,7 @@ static StoragePtr create(const StorageFactory::Arguments & args)
         /// anyone enabling that codec (at startup the check runs against the default
         /// profile, which is where such a config default can be legitimately allowed). `FORCE_RESTORE` is
         /// documented to skip all sanity checks and is left alone.
-        if (args.mode != LoadingStrictnessLevel::FORCE_RESTORE)
+        if (!isForceRestore(args.mode))
         {
             const auto is_stored_in_definition = [&](std::string_view name)
             {
@@ -1448,6 +1450,29 @@ static StoragePtr create(const StorageFactory::Arguments & args)
             create_query_zk_retries_info);
     }
 
+    if (args.defer_data_load)
+    {
+        /// Keep the checked definition, including resolved settings, but not the attaching query context.
+        auto columns_for_proxy = metadata.getColumns();
+        auto get_nested = [table_id = args.table_id,
+                           data_path = args.relative_data_path,
+                           metadata = std::move(metadata),
+                           mode = args.mode,
+                           context,
+                           date_column_name,
+                           merging_params,
+                           settings = std::shared_ptr<const MergeTreeSettings>(std::move(storage_settings))]
+        {
+            ScopedJemallocThreadArena table_metadata_arena_scope(JemallocMergeTreeArena::getArenaIndex());
+            auto storage = std::make_shared<StorageMergeTree>(
+                table_id, data_path, metadata, mode, context, date_column_name, merging_params,
+                std::make_unique<MergeTreeSettings>(*settings));
+            setCurrentQueryMemoryDriftExpected();
+            return storage;
+        };
+        return std::make_shared<StorageTableProxy>(args.table_id, std::move(get_nested), std::move(columns_for_proxy));
+    }
+
     return std::make_shared<StorageMergeTree>(
         args.table_id,
         args.relative_data_path,
@@ -1475,6 +1500,7 @@ void registerStorageMergeTree(StorageFactory & factory)
         .stores_data_on_disk = true,
         .supports_temporary = true,
         .supports_quantized_codec = true,
+        .supports_lazy_attach = true,
     };
 
     factory.registerStorage("MergeTree", create, SecretArgumentsSpec{}, features, Documentation{
@@ -4607,6 +4633,7 @@ This is a very inefficient way to select data. Don't use it for large tables.
     features.supports_unique_key = false;
     /// A replicated/shared MergeTree is not a lightweight session object and must not be a temporary table.
     features.supports_temporary = false;
+    features.supports_lazy_attach = false;
 
     factory.registerStorage("ReplicatedMergeTree", create, SecretArgumentsSpec{}, features, Documentation{
         .description = R"DOCS_MD(

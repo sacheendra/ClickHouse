@@ -302,7 +302,8 @@ StoragePtr StorageFactory::get(
     const ColumnsDescription & columns,
     const ConstraintsDescription & constraints,
     LoadingStrictnessLevel mode,
-    bool is_restore_from_backup) const
+    bool is_restore_from_backup,
+    bool defer_data_load) const
 {
     String name;
     String comment;
@@ -405,7 +406,8 @@ StoragePtr StorageFactory::get(
         .constraints = constraints,
         .mode = mode,
         .comment = comment,
-        .is_restore_from_backup = is_restore_from_backup};
+        .is_restore_from_backup = is_restore_from_backup,
+        .defer_data_load = defer_data_load};
 
     chassert(arguments.getContext() == arguments.getContext()->getGlobalContext());
 
@@ -422,8 +424,9 @@ StoragePtr StorageFactory::get(
     if (storages.at(name).features.parses_background_data_as_definer)
         StreamingSQLSecurity::initialize(*res, query.sql_security);
 
+    /// The only engine that defers construction is `MergeTree`, which supports subcolumn codecs.
     /// A replayed definition was checked when the table was created.
-    if (!isReplayedTableDefinition(mode, query, local_context))
+    if (!defer_data_load && !isReplayedTableDefinition(mode, query, local_context))
         for (const auto & column : columns)
             if (!column.subcolumn_codecs.empty() && !res->supportsSubcolumnCodecs())
                 throw Exception(ErrorCodes::NOT_IMPLEMENTED, "Engine {} doesn't support codecs for subcolumns", res->getName());

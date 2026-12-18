@@ -2106,6 +2106,8 @@ CREATE DATABASE db_name ENGINE = Atomic SETTINGS lazy_load_tables = 1;
 
 Applies to database engines that store table metadata on disk (e.g. `Atomic`, `Ordinary`). Views, materialized views, dictionaries, `Alias` tables, `TimeSeries` tables, and tables backed by table functions are always loaded eagerly regardless of this setting.
 
+A `MergeTree` table can override the database default with the [`lazy_load`](/reference/settings/merge-tree-settings/other#lazy_load) table setting. Eligible full-definition `ATTACH TABLE` queries also use this preference.
+
 **When to use:** This setting is useful for databases with a large number of tables (hundreds or thousands) where only a subset is actively queried. It reduces server startup time and memory usage by deferring the creation of table engine objects, scanning of data parts, and initialization of background threads until first access.
 
 **Impact on `system.tables`:**

@@ -250,3 +250,23 @@ def test_materialized_view_over_rotated_system_log():
         node.query("SYSTEM FLUSH LOGS")
         for name in node.query(rotated).split():
             node.query(f"DROP TABLE IF EXISTS system.{name} SYNC")
+
+
+def test_lazy_load_system_table_after_restart():
+    table = "lazy_load_archive"
+    engine = (
+        "SELECT engine FROM system.tables "
+        f"WHERE database = 'system' AND name = '{table}'"
+    )
+    try:
+        node.query(f"CREATE TABLE system.{table} (n UInt64) ENGINE = MergeTree ORDER BY n")
+        node.query(f"INSERT INTO system.{table} VALUES (42)")
+        node.query(f"ALTER TABLE system.{table} MODIFY SETTING lazy_load = 1")
+        assert node.query(engine) == "MergeTree\n"
+
+        node.restart_clickhouse()
+        assert node.query(engine) == "TableProxy\n"
+        assert node.query(f"SELECT n FROM system.{table}") == "42\n"
+        assert node.query(engine) == "MergeTree\n"
+    finally:
+        node.query(f"DROP TABLE IF EXISTS system.{table} SYNC")

@@ -1,0 +1,14 @@
+cold	TableProxy	1	0
+hot	MergeTree
+inherited	TableProxy
+0
+cold	MergeTree
+MergeTree
+MergeTree
+cold	TableProxy
+created	TableProxy
+hot	MergeTree
+inherited	TableProxy
+0
+42
+1

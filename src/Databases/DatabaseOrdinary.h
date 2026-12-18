@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include <Databases/DatabaseMetadataDiskSettings.h>
 #include <Databases/DatabaseOnDisk.h>
 #include <Storages/TableZnodeInfo.h>
@@ -123,6 +125,8 @@ public:
     /// table before their side effects.
     static bool isTableReadonlyAsReplicated(const ASTCreateQuery & create_query, ContextPtr local_context);
 
+    bool shouldLazyLoad(const ASTCreateQuery & query, const QualifiedTableName & name, LoadingStrictnessLevel mode) const;
+
 protected:
     /// Erase pending async load/startup task references for a table. Must hold `mutex`.
     /// Shared by detachTableUnlocked and the Atomic rename detach path (issue #91777).
@@ -161,12 +165,13 @@ protected:
     DatabaseMetadataDiskSettings database_metadata_disk_settings;
     DiskPtr metadata_disk_ptr;
 
-    /// The CREATE queries of the `Replicated*MergeTree` tables of a database with `lazy_load_tables`, found by the
-    /// metadata scan and consumed by `restoreMetadataAfterConvertingToReplicated` at table startup.
+    /// The definitions of potentially deferred `Replicated*MergeTree` tables, used by
+    /// `restoreMetadataAfterConvertingToReplicated` at table startup.
     std::unordered_map<String, ASTPtr> lazy_replicated_create_queries TSA_GUARDED_BY(mutex);
 
 private:
-    bool shouldLazyLoad(const ASTCreateQuery & query, const QualifiedTableName & name, LoadingStrictnessLevel mode) const;
+    static std::optional<bool> getLazyLoadOverride(const ASTCreateQuery & query);
+    bool prefersLazyLoad(const ASTCreateQuery & query) const;
     void loadTableLazy(
         ContextMutablePtr local_context,
         const QualifiedTableName & name,

@@ -12,7 +12,7 @@
 namespace DB
 {
 
-/// Lazily creates underlying storage for tables in databases with `lazy_load_tables` setting.
+/// Creates the underlying storage of a deferred table on first access.
 /// Similar to `StorageTableFunctionProxy`, but for real on-disk tables.
 class StorageTableProxy final : public StorageProxy
 {
@@ -112,6 +112,14 @@ public:
     [[nodiscard]] bool isStaticStorage() const override { return getNested()->isStaticStorage(); }
 
     bool storesDataOnDisk() const override { return true; }
+
+    std::optional<Strings> tryGetDataPaths() const override
+    {
+        if (auto loaded = getLoadedTable())
+            return loaded->tryGetDataPaths();
+        return std::nullopt;
+    }
+
     /// Report the restrictive answer instead of loading the nested table just to inspect its on-disk data.
     bool hasUnreplicatedTableDataOnDisk() const override { return true; }
     StoragePolicyPtr getStoragePolicy() const override { return nullptr; }

@@ -570,7 +570,7 @@ void DatabaseAtomic::beforeLoadingMetadata(ContextMutablePtr /*context*/, Loadin
 {
     auto db_disk = getDisk();
 
-    if (mode != LoadingStrictnessLevel::FORCE_RESTORE)
+    if (!isForceRestore(mode))
         return;
 
     if (!db_disk->isSymlinkSupported())
@@ -608,7 +608,7 @@ LoadTaskPtr DatabaseAtomic::startupDatabaseAsync(AsyncLoader & async_loader, Loa
         fmt::format("startup Atomic database {}", getDatabaseName()),
         [this, mode, db_disk](AsyncLoader &, const LoadJobPtr &)
         {
-            if (mode != LoadingStrictnessLevel::FORCE_RESTORE)
+            if (!isForceRestore(mode))
                 return;
             NameToPathMap table_names;
             {
@@ -663,10 +663,11 @@ void DatabaseAtomic::tryCreateSymlink(const StoragePtr & table, bool if_data_pat
     if (!db_disk->isSymlinkSupported())
         return;
 
-    if (table->getDataPaths().empty())
+    const auto paths = table->tryGetDataPaths();
+    if (!paths || paths->empty())
         return;
 
-    const auto table_data_path = pathFromString(table->getDataPaths().front()).lexically_normal();
+    const auto table_data_path = pathFromString(paths->front()).lexically_normal();
 
     try
     {
